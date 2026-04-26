@@ -5,8 +5,8 @@
 .env.*
 *.env
 
-# Session tokens and credentials
-.config/bitwarden-ai/
+# Session tokens and credentials (XDG-compliant)
+.config/bitwarden/session.env
 .session
 *.session
 .bw_credentials

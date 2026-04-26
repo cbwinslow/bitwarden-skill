@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 SKILL_DIR = Path(__file__).parent
 SCRIPT = str(SKILL_DIR / "bitwarden.sh")
-SESSION_DIR = Path.home() / ".config" / "bitwarden-ai"
+SESSION_DIR = Path.home() / ".config" / "bitwarden"  # XDG-compliant Bitwarden config
 DEFAULT_MAP_FILE = "bitwarden-env-map.json"
 
 
@@ -44,21 +44,15 @@ class BitwardenSecrets:
         self._check_mode()
     
     def _load_credentials(self):
-        """Load BW_* env vars from standard credential files."""
+        """Load BW_* env vars from XDG-compliant Bitwarden config."""
         # Already in environment — nothing to do
         if os.getenv("BW_CLIENTID") and os.getenv("BW_CLIENTSECRET") and os.getenv("BW_PASSWORD"):
             return
         
-        # Check ~/.config/bitwarden/credentials (standard skill location)
+        # Check ~/.config/bitwarden/credentials (standard location)
         cred_file = Path.home() / ".config" / "bitwarden" / "credentials"
         if cred_file.exists():
             self._source_file(cred_file)
-        
-        # Check ~/.bash_secrets (legacy fallback)
-        if not (os.getenv("BW_CLIENTID") and os.getenv("BW_CLIENTSECRET")):
-            bash_secrets = Path.home() / ".bash_secrets"
-            if bash_secrets.exists():
-                self._source_file(bash_secrets)
     
     def _source_file(self, path: Path):
         """Source a shell credential file into environment."""

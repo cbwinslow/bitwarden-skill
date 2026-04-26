@@ -8,27 +8,16 @@ set -euo pipefail
 
 BW_CMD="bw"
 BW_SESSION_VAR="BW_SESSION"
-BW_DIR="$HOME/.config/bitwarden-ai"
+BW_DIR="$HOME/.config/bitwarden"  # XDG-compliant Bitwarden config dir
 SESSION_FILE="$BW_DIR/session.env"
 DEFAULT_MAP_FILE="bitwarden-env-map.json"
 DEFAULT_ENV_FILE=".env"
 
-# Load API credentials (checks multiple standard locations in order)
+# Load API credentials from XDG-compliant Bitwarden config (standard location)
 if [[ -z "${BW_CLIENTID:-}" || -z "${BW_CLIENTSECRET:-}" || -z "${BW_PASSWORD:-}" ]]; then
-    # Priority 1: ~/.config/bitwarden/credentials (standard skill location)
     if [[ -f "$HOME/.config/bitwarden/credentials" ]]; then
         # shellcheck disable=SC1091
         source "$HOME/.config/bitwarden/credentials" 2>/dev/null || true
-    fi
-    # Priority 2: ~/.bash_secrets (user's centralized secrets)
-    if [[ -z "${BW_CLIENTID:-}" || -z "${BW_CLIENTSECRET:-}" || -z "${BW_PASSWORD:-}" ]] && [[ -f "$HOME/.bash_secrets" ]]; then
-        # shellcheck disable=SC1091
-        source "$HOME/.bash_secrets" 2>/dev/null || true
-    fi
-    # Priority 3: ~/.bashrc (legacy fallback)
-    if [[ -z "${BW_CLIENTID:-}" || -z "${BW_CLIENTSECRET:-}" || -z "${BW_PASSWORD:-}" ]] && [[ -f "$HOME/.bashrc" ]]; then
-        # shellcheck disable=SC1091
-        source "$HOME/.bashrc" 2>/dev/null || true
     fi
 fi
 
@@ -132,15 +121,8 @@ ensure_session() {
     
     # Need to (re)authenticate — try API key login first
     if [[ -z "${BW_CLIENTID:-}" ]] || [[ -z "${BW_CLIENTSECRET:-}" ]]; then
-        # Try loading from bash_secrets if not set
-        if [[ -f "$HOME/.bash_secrets" ]]; then
-            # shellcheck disable=SC1091
-            source "$HOME/.bash_secrets" 2>/dev/null || true
-        fi
-        if [[ -z "${BW_CLIENTID:-}" ]] || [[ -z "${BW_CLIENTSECRET:-}" ]]; then
-            echo "Error: BW_CLIENTID and BW_CLIENTSECRET must be set" >&2
-            return 1
-        fi
+        echo "Error: BW_CLIENTID and BW_CLIENTSECRET must be set" >&2
+        return 1
     fi
     
     echo "Vault is locked. Attempting login + unlock..." >&2
@@ -449,33 +431,30 @@ inject_env_from_map() {
         echo "Warning: write_mode should be 'ephemeral' for injection." >&2
     fi
     
-    # Build environment variables
-    local env_vars=() failed_secrets=()
+    # Build environment variables - process all secrets first
+    local env_vars=() failed_secrets=() secret_entries
     
-    jq -c '.secrets[]?' <<<"$config_json" | while read -r secret_map; do
-        local env_var field source item_id search_term secret_value
+    # Get all secret entries as null-delimited strings
+    secret_entries=$(jq -c '.secrets[]?' <<<"$config_json")
+    
+    while IFS= read -r line; do
+        [[ -z "$line" ]] && continue
         
-        env_var=$(jq -r '.env' <<<"$secret_map")
-        source=$(jq -r '.source // "item_field"' <<<"$secret_map")
-        field=$(jq -r '.field // "password"' <<<"$secret_map")
-        item_id=$(jq -r '.id // ""' <<<"$secret_map")
-        search_term=$(jq -r '.search // ""' <<<"$secret_map")
+        local env_var field search_term secret_value
         
-        if [[ -n "$item_id" ]] && [[ "$item_id" != "null" ]]; then
-            secret_value=$(get_secret_by_id "$item_id" "$field") || {
-                failed_secrets+=("$env_var")
-                continue
-            }
-        else
-            if [[ -z "$search_term" ]] || [[ "$search_term" == "null" ]]; then
-                failed_secrets+=("$env_var (missing search/id)")
-                continue
-            fi
-            secret_value=$(get_secret_field "$search_term" "$field") || {
-                failed_secrets+=("$env_var")
-                continue
-            }
+        env_var=$(jq -r '.env' <<<"$line")
+        field=$(jq -r '.field // "password"' <<<"$line")
+        search_term=$(jq -r '.search // ""' <<<"$line")
+        
+        if [[ -z "$search_term" ]] || [[ "$search_term" == "null" ]]; then
+            failed_secrets+=("$env_var (missing search)")
+            continue
         fi
+        
+        secret_value=$(get_secret_field "$search_term" "$field") || {
+            failed_secrets+=("$env_var")
+            continue
+        }
         
         if [[ -z "$secret_value" ]]; then
             failed_secrets+=("$env_var (empty)")
@@ -483,7 +462,7 @@ inject_env_from_map() {
         fi
         
         env_vars+=("${env_var}=${secret_value}")
-    done
+    done <<<"$secret_entries"
     
     if [[ ${#failed_secrets[@]} -gt 0 ]]; then
         echo "Failed to retrieve secrets: ${failed_secrets[*]}" >&2
@@ -504,7 +483,9 @@ inject_env_from_map() {
     chmod 600 "$temp_env"
     
     for var in "${env_vars[@]}"; do
-        echo "export $var" >> "$temp_env"
+        local var_name="${var%%=*}"
+        local var_value="${var#*=}"
+        echo "export $var_name=\"$var_value\"" >> "$temp_env"
     done
     
     # Source and execute
@@ -654,7 +635,7 @@ case "${1:-help}" in
                  *) shift ;;
              esac
          done
-         $BW_CMD generate --length "$length" --uppercase --numbers --special
+         $BW_CMD generate --length "$length" --uppercase --number --special
          ;;
     unlock)
         shift
