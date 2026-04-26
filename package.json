@@ -1,0 +1,31 @@
+{
+  "name": "@kilocode/skill-bitwarden",
+  "version": "1.1.0",
+  "description": "Secure credential management for AI agents using Bitwarden Password Manager CLI",
+  "main": "bitwarden.sh",
+  "scripts": {
+    "test": "bash test.sh"
+  },
+  "keywords": [
+    "kilocode",
+    "skill",
+    "bitwarden",
+    "secrets",
+    "credentials",
+    "ai-agent"
+  ],
+  "author": "cbwinslow",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cbwinslow/kilocode-skills"
+  },
+  "install": {
+    "skill": {
+      "name": "bitwarden",
+      "type": "bash-script",
+      "entrypoint": "bitwarden.sh",
+      "doc": "SKILL.md"
+    }
+  }
+}
