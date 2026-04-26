@@ -1,0 +1,35 @@
+# Bitwarden Skill - File Exclusions
+
+# Environment files with secrets
+.env
+.env.*
+*.env
+
+# Session tokens and credentials
+.config/bitwarden-ai/
+.session
+*.session
+.bw_credentials
+
+# Mapping files (may contain sensitive item names)
+bitwarden-env-map.json
+bitwarden-secrets.json
+
+# Backup and temporary files
+*.bak
+*.backup
+*.tmp
+mktemp*
+tmp*
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
