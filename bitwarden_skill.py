@@ -35,14 +35,43 @@ DEFAULT_MAP_FILE = "bitwarden-env-map.json"
 
 class BitwardenSecrets:
     """Secure credential management via Bitwarden Password Manager CLI."""
-
+    
     def __init__(self):
         self.script = SCRIPT
         self.session_dir = SESSION_DIR
-        self.session_dir.mkdir(parents=True, exist_ok=True)
-        self.session_dir.chmod(0o700)
+        self.session_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._load_credentials()
         self._check_mode()
-
+    
+    def _load_credentials(self):
+        """Load BW_* env vars from standard credential files."""
+        # Already in environment — nothing to do
+        if os.getenv("BW_CLIENTID") and os.getenv("BW_CLIENTSECRET") and os.getenv("BW_PASSWORD"):
+            return
+        
+        # Check ~/.config/bitwarden/credentials (standard skill location)
+        cred_file = Path.home() / ".config" / "bitwarden" / "credentials"
+        if cred_file.exists():
+            self._source_file(cred_file)
+        
+        # Check ~/.bash_secrets (legacy fallback)
+        if not (os.getenv("BW_CLIENTID") and os.getenv("BW_CLIENTSECRET")):
+            bash_secrets = Path.home() / ".bash_secrets"
+            if bash_secrets.exists():
+                self._source_file(bash_secrets)
+    
+    def _source_file(self, path: Path):
+        """Source a shell credential file into environment."""
+        try:
+            with path.open() as f:
+                for line in f:
+                    line = line.strip()
+                    if line and not line.startswith('#') and '=' in line:
+                        key, _, val = line.partition('=')
+                        os.environ[key] = val.rstrip('"\'')
+        except Exception as e:
+            logger.warning(f"Failed to load credentials from {path}: {e}")
+    
     def _check_mode(self) -> str:
         """Verify we're in Password Manager mode."""
         # Must have API credentials

@@ -1,205 +1,171 @@
 ---
-name: bitwarden_secrets
+name: bitwarden
 description: "Secure credential management for AI agents using Bitwarden Password Manager CLI"
-version: "1.0.0"
+version: "1.1.0"
 category: security
+tags:
+  - passwords
+  - secrets
+  - credentials
+  - vault
+  - cli
+agents:
+  - all
+maintainer: "cbwinslow"
+source: "https://github.com/bitwarden/cli"
+documentation: "https://bitwarden.com/help/cli/"
 ---
 
 # Bitwarden Secrets Skill
 
-Secure credential management for AI agents using Bitwarden Password Manager CLI (free plan).
+Autonomous secret retrieval from Bitwarden vault for AI agents.
 
-**Location**: `~/dotfiles/ai/shared/skills/bitwarden/`
+**Standard credential location:** `~/.config/bitwarden/credentials` (loaded automatically)
 
-## Overview
+## Prerequisites
 
-This skill enables AI agents to retrieve secrets from Bitwarden and populate `.env` files or inject secrets at runtime. It uses API key + master password authentication for non-interactive operation.
+- Bitwarden CLI (`bw`) installed and in PATH
+- `jq` for JSON processing
+- Bitwarden account with [Personal API Key](https://vault.bitwarden.com/#/settings/security)
 
-## Authentication Workflow
+## Installation
 
-1. **Login** with API key (once per session): `bw login --apikey --nointeraction`
-2. **Unlock** vault with master password from `BW_PASSWORD` environment variable
-3. **Use** `BW_SESSION` for all vault reads
-4. **Lock** when finished: `bw lock`
+### 1. Configure credentials (one-time)
 
-Required environment variables:
-- `BW_CLIENTID` – Bitwarden API key client ID
-- `BW_CLIENTSECRET` – Bitwarden API key client secret
-- `BW_PASSWORD` – Master password for unlock
-Optional:
-- `BW_SERVER_URL` – Self-hosted Bitwarden server URL
-
-## Core Operations
-
-### `get_status()`
-Check Bitwarden configuration and vault status.
-
-**Returns**: dict with `mode`, `configured`, `details`
-
-### `login()`
-Perform API key login. Not needed if `BW_SESSION` already valid.
-
-**Returns**: dict with `success`, `message`
-
-### `unlock(password=None)`
-Unlock vault. Uses `BW_PASSWORD` from environment if `password` not provided.
-
-**Returns**: dict with `success`, `message`
-
-### `lock()`
-Lock vault and clear session.
-
-**Returns**: dict with `success`
-
-### `get_secret(name, field='password')`
-Retrieve a secret by exact item name.
-
-**Parameters:**
-- `name` (string): Exact item name in vault
-- `field` (string): `password`, `username`, `note`, `uri`, or custom field name
-
-**Returns**: dict with `success`, `value` (or `error`)
-
-### `list_secrets(search=None)`
-List item names with optional search filter.
-
-**Parameters:**
-- `search` (string, optional): Narrow search term
-
-**Returns**: dict with `success`, `secrets` list, `count`
-
-### `get_login(service)`
-Get full login credentials (username, password, URI).
-
-**Parameters:**
-- `service` (string): Exact item name
-
-**Returns**: dict with `success`, `credentials` or `error`
-
-### `generate_password(length=32)`
-Generate a secure password.
-
-**Parameters:**
-- `length` (int): Password length (default 32)
-
-**Returns**: dict with `success`, `password`
-
----
-
-## Mapping File Operations
-
-### `populate_from_map(map_file)`
-Populate `.env` file from a JSON mapping configuration.
-
-**Parameters:**
-- `map_file` (string): Path to `bitwarden-env-map.json`
-
-**Returns**: dict with `success`, `message`, `errors`
-
-**Mapping file format**:
-
-```json
-{
-  "env_file": ".env",
-  "create_backup": true,
-  "write_mode": "merge",
-  "secrets": [
-    {
-      "env": "OPENAI_API_KEY",
-      "source": "item_field",
-      "id": "optional-uuid",
-      "search": "OpenAI API Key",
-      "field": "password"
-    }
-  ]
-}
+```bash
+# Create standard credential file
+mkdir -p ~/.config/bitwarden
+cat > ~/.config/bitwarden/credentials <<'EOF'
+export BW_CLIENTID="your-client-id"
+export BW_CLIENTSECRET="your-client-secret"
+export BW_PASSWORD="your-master-password"
+EOF
+chmod 600 ~/.config/bitwarden/credentials
 ```
 
-- `write_mode`: `merge` (preserve existing), `replace` (rebuild), `ephemeral` (use `inject_env` instead)
+### 2. Verify skill is available
 
-### `inject_env(map_file, command=None)`
-Inject secrets as environment variables and optionally run a command.
+```bash
+~/.config/ai/skills/utility/bitwarden/bitwarden.sh status
+```
 
-**Parameters:**
-- `map_file` (string): Path to mapping file
-- `command` (string, optional): Command to run with injected secrets
+## Usage
 
-**Returns**: dict with `success`, `stdout`, `stderr`, `exit_code`
+### Direct secret retrieval
 
-If `command` is `None`, returns export statements as `stdout`.
+```bash
+# Get a password field
+bitwarden.sh get-secret --name "OPENROUTER_API_KEY" --field password
 
-### `create_mapping_template(output_file, mode='password-manager')`
-Create a template mapping file.
+# Get username
+bitwarden.sh get-secret --name "GitHub" --field username
 
-**Parameters:**
-- `output_file` (string): Output path
-- `mode` (string): Currently only `password-manager` supported
+# Get full login credentials (JSON: name, username, password, uri)
+bitwarden.sh get-login --service "postgresql cbwdellr720"
 
-**Returns**: `True` if created
+# List secrets matching a search term
+bitwarden.sh list-secrets --search "api key"
+```
 
-### `validate_configuration(map_file)`
-Validate Bitwarden CLI availability, environment variables, and mapping file.
-
-**Parameters:**
-- `map_file` (string): Mapping file to validate
-
-**Returns**: dict with detailed validation results
-
----
-
-## Security Notes
-
-- Never print secret values to stdout
-- `.env` files created with 600 permissions
-- Backups created as `.env.bak.TIMESTAMP` when `create_backup=true`
-- Vault auto-locks in `inject_env` via `trap`
-- Only narrow item lookups; avoid full vault enumeration
-- Prefer `inject_env` over writing `.env` to disk
-
-## Examples
+### Python integration
 
 ```python
 from bitwarden_skill import BitwardenSecrets
 
 bw = BitwardenSecrets()
 
-# Populate .env from mapping
-result = bw.populate_from_map("bitwarden-env-map.json")
+# Get single secret
+api_key = bw.get_secret("OPENROUTER_API_KEY", field="password")
 
-# Run with injection
-result = bw.inject_env("bitwarden-env-map.json", "python app.py")
-
-# Get a secret directly
-value = bw.get_secret("OpenAI API Key", field="password")
+# Get login credentials
+creds = bw.get_login("postgresql cbwdellr720")
+# Returns: {"name": "...", "username": "...", "password": "...", "uri": "..."}
 ```
 
-## CLI Usage
+### Environment injection (run commands with secrets)
+
+Create `bitwarden-env-map.json`:
+```json
+{
+  "env_file": ".env",
+  "create_backup": true,
+  "write_mode": "ephemeral",
+  "secrets": [
+    {
+      "env": "OPENROUTER_API_KEY",
+      "source": "item_field",
+      "search": "OPENROUTER_API_KEY",
+      "field": "password"
+    },
+    {
+      "env": "GITHUB_PAT",
+      "source": "item_field",
+      "search": "GITHUB_PAT",
+      "field": "password"
+    }
+  ]
+}
+```
 
 ```bash
-# Create mapping template
-bitwarden.sh create-template -o bitwarden-env-map.json
-
-# Populate .env
+# Write to .env file (merge mode)
 bitwarden.sh populate-env-from-map
 
-# Run with injected secrets
-bitwarden.sh inject-env -- npm start
-
-# Direct secret access
-bitwarden.sh get-secret --name "API Key" --field password
-
-# Vault management
-bitwarden.sh login
-bitwarden.sh unlock
-bitwarden.sh status
-bitwarden.sh lock
+# Or run a command with secrets in environment (no disk write)
+bitwarden.sh inject-env --from-map bitwarden-env-map.json -- npm start
 ```
 
-## Dependencies
+## How It Works
 
-- `bw` (Bitwarden CLI) – https://bitwarden.com/help/article/cli/
-- `jq` – JSON processor
+1. **Auto-load credentials** from `~/.config/bitwarden/credentials` (or `~/.bash_secrets`)
+2. **API key login** — `bw login --apikey --nointeraction` (once per session)
+3. **Unlock vault** — `bw unlock --passwordenv BW_PASSWORD` ( session cached 30d )
+4. **Session reuse** — `BW_SESSION` saved to `~/.config/bitwarden-ai/session.env`
+5. **Auto-renew** — expired session triggers re-login + unlock automatically
 
-## License
+## Security
 
-MIT
+- Master password stored with file perms 600
+- Session token cached with perms 600 (valid until vault lock)
+- No secrets written to stdout except explicit `get-secret` calls
+- `.env` backups created when overwriting
+- Full vault listing disabled by default (requires `BITWARDEN_LIST_ALL=1`)
+
+## Troubleshooting
+
+**"Vault is locked"** — Session expired or missing. Skill auto-repairs on next call.
+
+**"Item not found"** — Item name must match exactly. Use `list-secrets --search <term>` to find it.
+
+**"BW_PASSWORD not set"** — Create `~/.config/bitwarden/credentials` with export lines.
+
+## File Structure
+
+```
+~/.config/bitwarden/
+├── credentials          # Your API key + master password (chmod 600)
+└── agent-map.json       # Optional: mapping file for env injection
+
+~/.config/ai/skills/utility/bitwarden/
+├── bitwarden.sh        # Main skill script (781 lines)
+├── bitwarden_skill.py  # Python wrapper class
+├── SKILL.md            # This file
+├── README.md           # Full documentation
+├── CHANGELOG.md        # Version history
+└── .gitignore          # Excludes credentials, sessions, .env files
+
+~/.config/bitwarden-ai/
+└── session.env         # Cached BW_SESSION (auto-managed, chmod 600)
+```
+
+## API Reference
+
+See `bitwarden.sh --help` or function docstrings in `bitwarden_skill.py` for:
+- `get_status()` — vault configuration check
+- `login()` / `unlock()` / `lock()` — session management
+- `get_secret(name, field)` — single value retrieval
+- `get_login(service)` — full login credentials
+- `list_secrets(search)` — search vault
+- `generate_password(length)` — password generator
+- `populate_from_map(map_file)` — .env writer
+- `inject_env(map_file, command)` — runtime injection

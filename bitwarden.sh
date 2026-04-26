@@ -13,14 +13,21 @@ SESSION_FILE="$BW_DIR/session.env"
 DEFAULT_MAP_FILE="bitwarden-env-map.json"
 DEFAULT_ENV_FILE=".env"
 
-# Load API credentials from bash_secrets if not already set
-if [[ -z "${BW_CLIENTID:-}" || -z "${BW_CLIENTSECRET:-}" ]]; then
-    if [[ -f "$HOME/.bash_secrets" ]]; then
+# Load API credentials (checks multiple standard locations in order)
+if [[ -z "${BW_CLIENTID:-}" || -z "${BW_CLIENTSECRET:-}" || -z "${BW_PASSWORD:-}" ]]; then
+    # Priority 1: ~/.config/bitwarden/credentials (standard skill location)
+    if [[ -f "$HOME/.config/bitwarden/credentials" ]]; then
+        # shellcheck disable=SC1091
+        source "$HOME/.config/bitwarden/credentials" 2>/dev/null || true
+    fi
+    # Priority 2: ~/.bash_secrets (user's centralized secrets)
+    if [[ -z "${BW_CLIENTID:-}" || -z "${BW_CLIENTSECRET:-}" || -z "${BW_PASSWORD:-}" ]] && [[ -f "$HOME/.bash_secrets" ]]; then
         # shellcheck disable=SC1091
         source "$HOME/.bash_secrets" 2>/dev/null || true
     fi
-    # Also check ~/.bashrc if bash_secrets not found
-    if [[ -z "${BW_CLIENTID:-}" ]] && [[ -f "$HOME/.bashrc" ]]; then
+    # Priority 3: ~/.bashrc (legacy fallback)
+    if [[ -z "${BW_CLIENTID:-}" || -z "${BW_CLIENTSECRET:-}" || -z "${BW_PASSWORD:-}" ]] && [[ -f "$HOME/.bashrc" ]]; then
+        # shellcheck disable=SC1091
         source "$HOME/.bashrc" 2>/dev/null || true
     fi
 fi
